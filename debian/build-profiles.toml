@@ -21,8 +21,8 @@ frozen-base = false
 [profiles."shopware-6.7"]
 php = "8.3"
 distribution = "bookworm"
-node = "22"
-npm = "bundled"
+node = "24"
+npm = "11"
 playwright = "latest"
 frozen-base = false
 

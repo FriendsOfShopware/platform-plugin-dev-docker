@@ -7,12 +7,30 @@ ENV SHOPWARE_BUILD_DIR=/opt/shopware
 
 ARG DISTRIBUTION_VERSION
 ARG NODE_VERSION
+ARG NODE_SHA256
 ARG NPM_VERSION
 ARG DEPENDENCY_REFRESH
-RUN apk add --no-cache \
-    --repository="https://dl-cdn.alpinelinux.org/alpine/v${DISTRIBUTION_VERSION}/main" \
-    --repository="https://dl-cdn.alpinelinux.org/alpine/v${DISTRIBUTION_VERSION}/community" \
-    "nodejs${NODE_VERSION:+=$NODE_VERSION}" "npm${NPM_VERSION:+=$NPM_VERSION}"
+# A checksum selects the standalone x86_64 musl archive resolved by scripts/build.py.
+# Distribution profiles continue to use packages from their existing Alpine release.
+RUN set -eu; \
+    if [ -n "${NODE_SHA256}" ]; then \
+        [ "$(apk --print-arch)" = "x86_64" ] || { echo "Standalone Node.js requires x86_64" >&2; exit 1; }; \
+        apk add --no-cache libstdc++; \
+        node_tmp=$(mktemp -d); \
+        trap 'rm -rf "$node_tmp"' EXIT; \
+        archive="node-v${NODE_VERSION}-linux-x64-musl.tar.gz"; \
+        curl -fsSL "https://unofficial-builds.nodejs.org/download/release/v${NODE_VERSION}/${archive}" -o "$node_tmp/$archive"; \
+        echo "${NODE_SHA256}  $node_tmp/$archive" | sha256sum -c -; \
+        tar -xzf "$node_tmp/$archive" -C /usr/local --strip-components=1; \
+        [ "$(node --version)" = "v${NODE_VERSION}" ]; \
+        if [ -n "${NPM_VERSION}" ]; then npm install -g "npm@${NPM_VERSION}"; fi; \
+    else \
+        apk add --no-cache \
+            --repository="https://dl-cdn.alpinelinux.org/alpine/v${DISTRIBUTION_VERSION}/main" \
+            --repository="https://dl-cdn.alpinelinux.org/alpine/v${DISTRIBUTION_VERSION}/community" \
+            "nodejs${NODE_VERSION:+=$NODE_VERSION}" "npm${NPM_VERSION:+=$NPM_VERSION}"; \
+    fi; \
+    node --version; npm --version
 
 # Apply current scripts even when the PHP base is frozen.
 COPY rootfs/ /

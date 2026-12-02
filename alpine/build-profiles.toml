@@ -18,8 +18,9 @@ frozen-base = false
 [profiles."shopware-6.7"]
 php = "8.3"
 distribution = "3.19"
-node = "distribution"
-npm = "distribution"
+# Install a standalone musl build without changing the PHP/Alpine base.
+node = "24"
+npm = "11"
 frozen-base = false
 
 [profiles."trunk"]
