@@ -166,6 +166,25 @@ def alpine_versions(distribution):
     return packages
 
 
+@functools.lru_cache(maxsize=None)
+def musl_node_version(major):
+    base = "https://unofficial-builds.nodejs.org/download/release"
+    releases = json.loads(download(f"{base}/index.json"))
+    versions = [release["version"][1:] for release in releases
+                if re.fullmatch(rf"v{re.escape(major)}\.\d+\.\d+", release["version"])
+                and "linux-x64-musl" in release["files"]]
+    if not versions:
+        raise ValueError(f"No stable musl Node.js {major} build found for x86_64")
+    version = max(versions, key=lambda value: tuple(map(int, value.split("."))))
+    filename = f"node-v{version}-linux-x64-musl.tar.gz"
+    checksums = download(f"{base}/v{version}/SHASUMS256.txt").decode()
+    for line in checksums.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[1] == filename and re.fullmatch(r"[0-9a-f]{64}", fields[0]):
+            return version, fields[0]
+    raise ValueError(f"Missing SHA256 checksum for {filename}")
+
+
 def load_profiles(flavour):
     with (ROOT / flavour / "build-profiles.toml").open("rb") as stream:
         profiles = tomllib.load(stream)["profiles"]
@@ -211,11 +230,16 @@ def runtime_inputs(entry, refresh):
     base = f'{os.environ["DOCKER_REPOSITORY"]}-base:{php}-{flavour}'
     spec = {"php-version": php, "flavour": flavour, "base-image": pinned_image(base),
             "distribution": profile["distribution"], "refresh": refresh,
-            "npm-version": "", "playwright-version": ""}
+            "node-sha256": "", "npm-version": "", "playwright-version": ""}
     if profile["node"] == "distribution":
         packages = alpine_versions(profile["distribution"])
         spec["node-version"] = packages["nodejs"]
         major = packages["nodejs"].split(".")[0]
+    elif flavour == "alpine":
+        major = profile["node"]
+        if not re.fullmatch(r"\d+", major):
+            raise ValueError("Alpine Node.js must be distribution or a numeric major")
+        spec["node-version"], spec["node-sha256"] = musl_node_version(major)
     else:
         major = profile["node"]
         if major == "current":
@@ -253,7 +277,7 @@ def runtime_inputs(entry, refresh):
 def docker_arguments(spec):
     names = {"BASE_IMAGE": "base-image",
              "DISTRIBUTION_VERSION": "distribution", "NODE_MAJOR": "node-major",
-             "NODE_VERSION": "node-version", "NPM_VERSION": "npm-version",
+             "NODE_VERSION": "node-version", "NODE_SHA256": "node-sha256", "NPM_VERSION": "npm-version",
              "PLAYWRIGHT_VERSION": "playwright-version", "DEPENDENCY_REFRESH": "refresh"}
     return [value for name, key in names.items() for value in ("--build-arg", f"{name}={spec[key]}")]
 

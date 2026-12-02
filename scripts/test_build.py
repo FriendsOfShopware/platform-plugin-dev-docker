@@ -22,6 +22,82 @@ class BuildInputsTest(unittest.TestCase):
         build.npm_version.cache_clear()
         build.alpine_versions.cache_clear()
         build.nodesource_version.cache_clear()
+        build.musl_node_version.cache_clear()
+
+    def test_musl_node_selects_latest_stable_available_archive_and_pins_checksum(self):
+        releases = [
+            {'version': 'v22.10.0', 'files': ['linux-x64-musl']},
+            {'version': 'v22.9.0', 'files': ['linux-x64-musl']},
+            {'version': 'v22.11.0', 'files': ['linux-arm64-musl']},
+            {'version': 'v22.12.0-rc.1', 'files': ['linux-x64-musl']},
+            {'version': 'v24.0.0', 'files': ['linux-x64-musl']},
+        ]
+        checksums = f"{'b' * 64}  node-v22.10.0-linux-x64-musl.tar.xz\n{'a' * 64}  node-v22.10.0-linux-x64-musl.tar.gz\n"
+        with patch.object(build, 'download', side_effect=[json.dumps(releases).encode(), checksums.encode()]) as download:
+            self.assertEqual(build.musl_node_version('22'), ('22.10.0', 'a' * 64))
+        self.assertTrue(download.call_args.args[0].endswith('/v22.10.0/SHASUMS256.txt'))
+
+    def test_musl_node_requires_matching_valid_checksum(self):
+        releases = [{'version': 'v22.10.0', 'files': ['linux-x64-musl']}]
+        for checksums in ('', f"{'a' * 64}  node-v22.10.0-linux-x64-musl.tar.xz",
+                          'invalid  node-v22.10.0-linux-x64-musl.tar.gz'):
+            with self.subTest(checksums=checksums):
+                with patch.object(build, 'download', side_effect=[json.dumps(releases).encode(), checksums.encode()]):
+                    with self.assertRaisesRegex(ValueError, 'Missing SHA256'):
+                        build.musl_node_version('22')
+
+    def test_musl_node_requires_available_stable_build(self):
+        with patch.object(build, 'download', return_value=b'[]'):
+            with self.assertRaisesRegex(ValueError, 'No stable musl Node.js 22'):
+                build.musl_node_version('22')
+
+    def test_alpine_67_uses_standalone_node_without_changing_shared_base(self):
+        with patch.dict(os.environ, DOCKER_REPOSITORY='repo'), \
+             patch.object(build, 'pinned_image', return_value='base@sha256:abc') as image, \
+             patch.object(build, 'musl_node_version', return_value=('24.22.0', 'a' * 64)) as node, \
+             patch.object(build, 'npm_version', return_value='11.8.0') as npm, \
+             patch.object(build, 'alpine_versions') as apk, \
+             patch.object(build, 'nodesource_version') as nodesource:
+            entry = {'flavour': 'alpine', 'profile': 'shopware-6.7'}
+            resolved = build.runtime_inputs(entry, 'refresh')
+            image.assert_called_once_with('repo-base:8.3-alpine')
+            node.assert_called_once_with('24')
+            npm.assert_called_once_with('npm', 11)
+            apk.assert_not_called()
+            nodesource.assert_not_called()
+            self.assertEqual(resolved['distribution'], '3.19')
+            self.assertEqual(resolved['node-major'], '24')
+            self.assertEqual(resolved['runtime-id'], '8.3-alpine-node24')
+            self.assertIn('NODE_SHA256=' + 'a' * 64, build.docker_arguments(resolved))
+            node.return_value = ('24.22.0', 'b' * 64)
+            self.assertNotEqual(resolved['fingerprint'], build.runtime_inputs(entry, 'refresh')['fingerprint'])
+
+    def test_other_alpine_profiles_keep_distribution_node(self):
+        for profile in ('shopware-6.5', 'shopware-6.6', 'trunk'):
+            with self.subTest(profile=profile), \
+                 patch.dict(os.environ, DOCKER_REPOSITORY='repo'), \
+                 patch.object(build, 'pinned_image', return_value='base@sha256:abc'), \
+                 patch.object(build, 'alpine_versions', return_value={'nodejs': '20.15.1-r0', 'npm': '10.2.5-r0'}), \
+                 patch.object(build, 'musl_node_version') as musl:
+                resolved = build.runtime_inputs({'flavour': 'alpine', 'profile': profile}, 'refresh')
+                self.assertEqual(resolved['node-version'], '20.15.1-r0')
+                self.assertEqual(resolved['node-sha256'], '')
+                musl.assert_not_called()
+
+    def test_debian_67_uses_node_24_and_npm_11_without_changing_shared_base(self):
+        with patch.dict(os.environ, DOCKER_REPOSITORY='repo'), \
+             patch.object(build, 'pinned_image', return_value='base@sha256:abc') as image, \
+             patch.object(build, 'nodesource_version', return_value='24.22.0-1nodesource1') as node, \
+             patch.object(build, 'npm_version', return_value='11.8.0') as npm, \
+             patch.object(build, 'musl_node_version') as musl:
+            resolved = build.runtime_inputs({'flavour': 'debian', 'profile': 'shopware-6.7'}, 'refresh')
+        image.assert_called_once_with('repo-base:8.3-debian')
+        node.assert_called_once_with('24')
+        npm.assert_any_call('npm', 11)
+        musl.assert_not_called()
+        self.assertEqual(resolved['distribution'], 'bookworm')
+        self.assertEqual(resolved['node-major'], '24')
+        self.assertEqual(resolved['runtime-id'], '8.3-debian-node24')
 
     def test_annotated_tag_resolves_commit_not_tag_object(self):
         tag, commit = 'a' * 40, 'b' * 40

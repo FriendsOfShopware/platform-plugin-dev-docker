@@ -49,11 +49,14 @@ To build from another template repository, add `--template https://github.com/Fr
 
 Profiles are named `shopware-6.5`, `shopware-6.6`, `shopware-6.7` and `trunk`. Their version policies mean:
 
-- A Node.js major such as `"18"` selects the latest stable NodeSource package for that major; `"current"` selects the newest stable Node.js major available from NodeSource.
+- On Debian, a Node.js major such as `"18"` selects the latest stable NodeSource package for that major; `"current"` selects the newest stable Node.js major available from NodeSource.
+- On Alpine, a numeric Node.js major selects the latest stable `linux-x64-musl` archive available from the Node.js unofficial-builds project. The resolver pins its version and SHA256 checksum, and the runtime verifies it before installation. This currently supports x86_64, matching the CI builds. Shopware 6.7 uses Node.js 24 and npm 11 this way while retaining the existing PHP 8.3 / Alpine 3.19 base. These builds are experimental upstream; production Administration and Storefront builds should be checked when updating Node.js.
 - `"distribution"` selects Node.js or npm from the profile's Alpine repositories.
 - An npm major such as `"9"` selects its latest stable release; `"bundled"` keeps the npm included with Node.js.
 - Playwright accepts an exact version or `"latest"`. Omitting it disables its installation, as in the Alpine profiles.
 - `frozen-base = true` reuses the published base and excludes it from CI base builds.
+
+Both Shopware 6.7 profiles select Node.js 24 and npm 11. Debian uses NodeSource, while Alpine installs the standalone musl archive. Their PHP and distribution versions remain unchanged.
 
 A new PHP version or distribution is configured in these files. The resolver reads the profile and passes exact package versions, a pinned base digest and the Shopware commit as Docker build arguments.
 

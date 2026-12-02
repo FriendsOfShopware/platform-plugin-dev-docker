@@ -188,6 +188,7 @@ jobs:
             DISTRIBUTION_VERSION=${{ matrix.distribution }}
             NODE_MAJOR=${{ matrix.node-major }}
             NODE_VERSION=${{ matrix.node-version }}
+            NODE_SHA256=${{ matrix.node-sha256 }}
             NPM_VERSION=${{ matrix.npm-version }}
             PLAYWRIGHT_VERSION=${{ matrix.playwright-version }}
             DEPENDENCY_REFRESH=${{ matrix.refresh }}
@@ -321,6 +322,7 @@ jobs:
             DISTRIBUTION_VERSION=${{ matrix.distribution }}
             NODE_MAJOR=${{ matrix.node-major }}
             NODE_VERSION=${{ matrix.node-version }}
+            NODE_SHA256=${{ matrix.node-sha256 }}
             NPM_VERSION=${{ matrix.npm-version }}
             PLAYWRIGHT_VERSION=${{ matrix.playwright-version }}
             DEPENDENCY_REFRESH=${{ matrix.refresh }}
